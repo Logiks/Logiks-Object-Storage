@@ -28,6 +28,7 @@ tags:
   - { name: Applications }
   - { name: Buckets }
   - { name: Objects }
+  - { name: Public links }
   - { name: Access keys }
   - { name: Insight }
   - { name: Users }
@@ -164,6 +165,36 @@ paths:
       parameters: [{ $ref: '#/components/parameters/Csrf' }]
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, confirm], properties: { key: { type: string }, confirm: { type: string } } } } } }
       responses: { '204': { description: Deleted }, default: { $ref: '#/components/responses/Problem' } }
+
+  /links:
+    get:
+      tags: [Public links]
+      operationId: listLinks
+      summary: Public links; the url is included only for users who may change the data
+      parameters: [{ $ref: '#/components/parameters/Tenant' }, { name: bucket, in: query, schema: { type: string } }, { name: key, in: query, schema: { type: string }, description: Object key }]
+      responses: { '200': { description: '`enabled` and `links`, each with a status of active, expired or blocked' }, default: { $ref: '#/components/responses/Problem' } }
+  /buckets/{id}/links:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Public links]
+      operationId: createLink
+      summary: Create a public link; without expiresIn or expiresAt it never expires
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key]
+              properties:
+                key: { type: string }
+                expiresIn: { type: [integer, 'null'], minimum: 1, description: Seconds }
+                expiresAt: { type: [string, 'null'], format: date-time }
+      responses: { '201': { description: The link }, default: { $ref: '#/components/responses/Problem' } }
+  /links/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    delete: { tags: [Public links], operationId: deleteLink, summary: Revoke a public link, parameters: [{ $ref: '#/components/parameters/Csrf' }], responses: { '204': { description: Revoked }, default: { $ref: '#/components/responses/Problem' } } }
 
   /keys:
     get: { tags: [Access keys], operationId: listKeys, summary: Access keys (never their secrets), parameters: [{ $ref: '#/components/parameters/Tenant' }, { $ref: '#/components/parameters/App' }], responses: { '200': { description: Keys }, default: { $ref: '#/components/responses/Problem' } } }

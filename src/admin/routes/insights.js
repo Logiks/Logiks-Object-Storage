@@ -56,7 +56,7 @@ export function insightRoutes(router, ctx) {
 
   router.get('/integration', (_req, res) => res.json({
     apiUrl: publicUrl(ctx.config), httpUrl: ctx.config.allowHttp ? publicUrl(ctx.config, true) : null, authMethods: [...ctx.config.authMethods],
-    clockSkewSeconds: ctx.config.clockSkew, maxObjectSize: ctx.config.maxObjectSize, minPartSize: ctx.config.minPartSize, presignMaxSeconds: ctx.config.presignMax
+    clockSkewSeconds: ctx.config.clockSkew, maxObjectSize: ctx.config.maxObjectSize, minPartSize: ctx.config.minPartSize, presignMaxSeconds: ctx.config.presignMax, publicLinks: ctx.config.allowPublicLinks
   }));
 
   router.get('/system', async (req, res) => {

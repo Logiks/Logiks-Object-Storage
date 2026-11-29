@@ -31,7 +31,7 @@ export function parseRange(header, size) {
   return start < size ? [start, Math.min(end, size - 1)] : false;
 }
 
-export function objectHeaders(res, row, filename) {
+export function objectHeaders(res, row, filename, { metadata = true } = {}) {
   // setHeader, unlike res.set, leaves the stored Content-Type exactly as it was.
   const set = headers => { for (const [name, value] of Object.entries(headers)) res.setHeader(name, value); };
   set({
@@ -41,16 +41,16 @@ export function objectHeaders(res, row, filename) {
     'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=0, must-revalidate'
   });
   if (row.sha256) res.setHeader('x-los-sha256', row.sha256);
-  for (const [name, value] of Object.entries(parseJson(row.metadata, {}))) res.setHeader(`x-los-meta-${name}`, value);
+  if (metadata) for (const [name, value] of Object.entries(parseJson(row.metadata, {}))) res.setHeader(`x-los-meta-${name}`, value);
 }
 
 // handle comes from objects.open(). encrypt, if given, is { wrap(source, details), length(n) }.
 // Returns the number of body bytes sent.
-export async function sendObject(req, res, handle, { disposition = 'inline', encrypt } = {}) {
+export async function sendObject(req, res, handle, { disposition = 'inline', encrypt, metadata } = {}) {
   const { row } = handle, size = Number(row.size);
   const name = row.key.split('/').filter(Boolean).pop() || 'download';
   const status = evaluateReadConditions(req.headers, row);
-  objectHeaders(res, row, { disposition, name });
+  objectHeaders(res, row, { disposition, name }, { metadata });
   if (status === 304) { res.status(304).end(); return 0; }
   const ifRange = req.headers['if-range'];
   const rangeApplies = req.method === 'GET' && (ifRange === undefined || ifRange === row.etag || seconds(ifRange) >= seconds(row.updated_at));

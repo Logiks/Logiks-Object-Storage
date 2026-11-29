@@ -49,7 +49,7 @@ export async function audit({ query: params }) {
   const filters = h('form', { class: 'filters', onsubmit: e => { e.preventDefault(); load().catch(err => toast(err.message, 'error')); } },
     field({ name: 'q', label: 'Contains', type: 'search', value: params.q }),
     field({ name: 'actor', label: 'Actor (exact)', value: params.actor }),
-    field({ name: 'action', label: 'Action', type: 'select', value: params.action || '', options: [['', 'All actions'], ['auth.', 'Sign-ins and sign-outs'], ['secret.', 'Secret reveals'], ['export.', 'Exports'], ['account.', 'Account changes'], ['user.', 'User administration'], ['tenant.', 'Tenants'], ['application.', 'Applications'], ['bucket.', 'Buckets'], ['object.', 'Objects'], ['key.', 'Access keys'], ['update.', 'Updates']] }),
+    field({ name: 'action', label: 'Action', type: 'select', value: params.action || '', options: [['', 'All actions'], ['auth.', 'Sign-ins and sign-outs'], ['secret.', 'Secret reveals'], ['export.', 'Exports'], ['account.', 'Account changes'], ['user.', 'User administration'], ['tenant.', 'Tenants'], ['application.', 'Applications'], ['bucket.', 'Buckets'], ['object.', 'Objects'], ['link.', 'Public links'], ['key.', 'Access keys'], ['update.', 'Updates']] }),
     field({ name: 'outcome', label: 'Outcome', type: 'select', value: params.outcome || '', options: [['', 'Any'], ['success', 'Success'], ['failure', 'Failure']] }),
     tenants && field({ name: 'tenant', label: 'Tenant', type: 'select', value: params.tenant || '', options: [['', 'All tenants'], ...tenants.map(t => [t.id, t.name])] }),
     field({ name: 'from', label: 'From', type: 'date', value: params.from }), field({ name: 'to', label: 'To', type: 'date', value: params.to }),

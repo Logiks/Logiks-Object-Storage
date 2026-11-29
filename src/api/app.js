@@ -1,11 +1,12 @@
 // The object API (version 1). Served on the main port and, if enabled, the plain-HTTP port.
 import express from 'express';
-import { AppError, badRequest, forbidden, notFound } from '../errors.js';
+import { AppError, badRequest, forbidden, notFound, tooManyRequests } from '../errors.js';
 import { safeEqual } from '../util.js';
 import { encryptResponse, encryptedLength } from '../crypto/response.js';
 import { listBuckets, getBucket, createBucket, deleteBucket } from '../services/buckets.js';
 import { responseKey } from '../services/applications.js';
 import * as objects from '../services/objects.js';
+import * as links from '../services/links.js';
 import { audit } from '../services/audit.js';
 import { RateLimiter } from '../http/ratelimit.js';
 import { body, readJson, errorHandler } from '../http/common.js';
@@ -15,6 +16,8 @@ import { sendObject } from './download.js';
 const OBJECT = /^\/api\/v1\/objects\/([^/]+)\/(.+)$/s;
 const PRESIGNED = /^\/objects\/([^/]+)\/(.+)$/s;
 const UPLOAD = '(up_[0-9a-f]{32})';
+// The part after the token is only there to give the link a readable file name.
+const PUBLIC = /^\/p\/([^/]+)(?:\/[^/]*)?$/;
 
 export const encodeKey = key => key.split('/').map(encodeURIComponent).join('/');
 const publicBucket = b => ({ name: b.name, objectCount: Number(b.object_count), bytesUsed: Number(b.bytes_used), createdAt: b.created_at });
@@ -32,6 +35,12 @@ export function presign(ctx, key, { method, bucket, objectKey, ttl, plain = fals
     url: `${publicUrl(ctx.config, plain)}/objects/${encodeURIComponent(bucket)}/${encodeKey(objectKey)}?los-key=${key.id}&los-expires=${expires}&los-signature=${signature}`,
     method, expiresAt: new Date(expires * 1000).toISOString()
   };
+}
+
+export function linkUrl(config, token, key) {
+  const name = key.split('/').filter(Boolean).pop() || 'download';
+  // Browsers resolve "." and ".." segments away.
+  return `${publicUrl(config)}/p/${token}/${/^\.\.?$/.test(name) ? 'download' : encodeURIComponent(name)}`;
 }
 
 const declaredLength = req => req.headers['content-length'] === undefined ? undefined : Number(req.headers['content-length']);
@@ -61,7 +70,7 @@ export function createApi(ctx, { plain = false, limiter = new RateLimiter() } = 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.once('close', () => {
       // The query string is left out: presigned links carry a signature there.
-      ctx.log.info('request', { method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - started, ip: req.transport.ip, appId: req.auth?.app.id, accessKeyId: req.auth?.key.id });
+      ctx.log.info('request', { method: req.method, path: logPath(req), status: res.statusCode, ms: Date.now() - started, ip: req.transport.ip, appId: req.auth?.app.id, accessKeyId: req.auth?.key.id });
       if (req.auth) {
         ctx.activity.record({ tenantId: req.auth.tenant.id, appId: req.auth.app.id }, req.operation || 'other',
           { error: res.statusCode >= 400, bytesIn: req.bytesIn || 0, bytesOut: req.bytesOut || 0 });
@@ -77,6 +86,31 @@ export function createApi(ctx, { plain = false, limiter = new RateLimiter() } = 
     if (ctx.maintenance && !['GET', 'HEAD'].includes(req.method)) return next(new AppError(503, 'Maintenance', 'The service is being updated; try again shortly', { retryAfter: 30 }));
     next();
   });
+
+  // ---- Public links (no access key) ----
+  async function shared(req, res) {
+    const { ip } = req.transport, failureLimit = ctx.config.authFailuresPerMinute;
+    const wait = limiter.check(`fail:${ip}`, failureLimit);
+    if (wait) throw tooManyRequests(wait);
+    const found = await links.resolveLink(ctx, req.params[0]).catch(e => {
+      if (e.code === 'NoSuchLink') limiter.take(`fail:${ip}`, failureLimit);
+      throw e;
+    });
+    const { tenant, app, bucket, link } = found;
+    const retry = limiter.take(`tenant:${tenant.id}`, tenant.rate_limit_rpm ?? 0) || limiter.take(`app:${app.id}`, app.rate_limit_rpm ?? ctx.config.rateLimitRpm);
+    if (retry) throw tooManyRequests(retry);
+    res.once('close', () => ctx.activity.record({ tenantId: tenant.id, appId: app.id }, 'link.get', { error: res.statusCode >= 400, bytesOut: req.bytesOut || 0 }));
+    const handle = await objects.open(ctx, bucket, link.key);
+    try {
+      res.set({ 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' });
+      req.bytesOut = await sendObject(req, res, handle, { disposition: req.query.download === undefined ? 'inline' : 'attachment', metadata: false });
+    } finally { await handle.close(); }
+  }
+  // Never on the plain-HTTP port: the link itself is the secret.
+  if (!plain) {
+    app.head(PUBLIC, shared);
+    app.get(PUBLIC, shared);
+  }
 
   // Wraps a handler with authentication and authorisation.
   const route = (method, path, operation, options, handler) => app[method](path, async (req, res) => {
@@ -194,6 +228,33 @@ export function createApi(ctx, { plain = false, limiter = new RateLimiter() } = 
     await upload(req, res, auth);
   });
 
+  // ---- Managing public links (read/write keys only) ----
+  const linkView = (auth, bucket, link, token = links.linkToken(ctx, auth.tenant, link)) => ({
+    id: link.id, bucket: bucket.name, key: link.key, url: linkUrl(ctx.config, token, link.key), status: links.linkStatus(link), expiresAt: link.expires_at, createdAt: link.created_at
+  });
+  const LINKS = /^\/api\/v1\/links\/([^/_]+)\/(.+)$/s;
+  route('post', LINKS, 'link.create', write, async (req, res, auth) => {
+    const bucket = await bucketOf(auth, req.params[0]);
+    const input = await readJson(req, res, { expectedHash: signedHash(auth) });
+    const { link, token } = await links.createLink(ctx, auth.app, bucket, req.params[1], input, `access-key:${auth.key.id}`);
+    await audit(ctx, keyActor(req), 'link.create', { tenantId: auth.tenant.id, targetType: 'object', target: `${bucket.name}/${link.key}`, detail: { link: link.id, expiresAt: link.expires_at } });
+    res.status(201).json(linkView(auth, bucket, link, token));
+  });
+  route('get', /^\/api\/v1\/links\/([^/_]+)$/, 'link.list', write, async (req, res, auth) => {
+    const bucket = await bucketOf(auth, req.params[0]);
+    const found = await links.listLinks(ctx, bucket, req.query.key === undefined ? undefined : String(req.query.key));
+    res.json({ bucket: bucket.name, links: found.map(link => linkView(auth, bucket, link)) });
+  });
+  route('delete', /^\/api\/v1\/links\/_\/([0-9a-f]{32})$/, 'link.delete', { write: true }, async (req, res, auth) => {
+    const link = await links.getLink(ctx, req.params[0]);
+    const bucket = link.app_id === auth.app.id ? await ctx.db.get('SELECT * FROM buckets WHERE id=?', [link.bucket_id]) : null;
+    // Another application's link, or one outside the key's buckets, does not exist.
+    if (!bucket || (auth.scope && !auth.scope.includes(bucket.name))) throw notFound('Link', 'NoSuchLink');
+    await links.deleteLink(ctx, link);
+    await audit(ctx, keyActor(req), 'link.delete', { tenantId: auth.tenant.id, targetType: 'object', target: `${bucket.name}/${link.key}`, detail: { link: link.id } });
+    res.status(204).end();
+  });
+
   // ---- Multipart uploads ----
   async function uploadFor(auth, id, writing) {
     const found = await objects.getUpload(ctx, auth.app.id, id);
@@ -240,5 +301,7 @@ export function createApi(ctx, { plain = false, limiter = new RateLimiter() } = 
   return app;
 }
 
+// A public link's token must not reach the logs.
+const logPath = req => req.path.startsWith('/p/') ? '/p/[token]' : req.path;
 const keyActor = req => ({ id: null, username: `access-key:${req.auth.key.id}`, ip: req.transport.ip });
 const signedHash = auth => auth.contentHash && auth.contentHash !== UNSIGNED ? auth.contentHash : undefined;

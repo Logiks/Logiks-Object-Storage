@@ -41,6 +41,11 @@ export const TABLES = {
     columns: { id: 'id', tenant_id: 'id', app_id: 'id', name: 'str', auth_type: 'str', secret_sealed: 'text?', secret_hash: 'str?', permission: 'str', bucket_scope: 'text?', expires_at: 'str?', revoked_at: 'str?', last_used_at: 'str?', last_used_ip: 'str?', created_by: 'str', created_at: 'str' },
     primary: ['id'], indexes: [['app_id'], ['tenant_id']]
   },
+  // Found by the token's hash; the sealed copy lets the link be shown again.
+  public_links: {
+    columns: { id: 'id', tenant_id: 'id', app_id: 'id', bucket_id: 'id', key: 'key', token_hash: 'str', token_sealed: 'text', expires_at: 'str?', created_by: 'str', created_at: 'str' },
+    primary: ['id'], unique: [['token_hash']], indexes: [['bucket_id'], ['tenant_id'], ['app_id']]
+  },
   users: {
     columns: { id: 'id', username: 'str', display_name: 'str', role: 'str', tenant_id: 'id?', status: 'str', password_hash: 'text', must_change_password: 'bool', initial_expires_at: 'str?', initial_used_at: 'str?', totp_enabled: 'bool', totp_sealed: 'text?', totp_last_step: 'big?', failed_attempts: 'int', locked_until: 'str?', last_login_at: 'str?', password_changed_at: 'str?', created_at: 'str', updated_at: 'str' },
     primary: ['id'], unique: [['username']], indexes: [['tenant_id']]
@@ -87,7 +92,8 @@ export const MIGRATIONS = [
       if (columns.includes('bucket') && !(await db.tableColumns(to)).length) await db.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
     }
     for (const name of Object.keys(TABLES)) await createTable(db, name);
-  } }
+  } },
+  { version: 2, name: 'public links', up: db => createTable(db, 'public_links') }
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1).version;

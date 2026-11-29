@@ -20,7 +20,7 @@ const PASSWORD = 'correct-horse-battery-staple';
 const EVIL = '<img src=x onerror="window.pwned=1">';
 
 const CONSOLE_PATH = process.env.CHECK_CONSOLE_PATH || '';
-const t = await testServer({ CONSOLE_PATH, ALLOW_HTTP: 'true', ALLOW_WEB_UPDATE: 'true', LOGIN_RATE_PER_MINUTE: '1000' });
+const t = await testServer({ CONSOLE_PATH, ALLOW_HTTP: 'true', ALLOW_WEB_UPDATE: 'true', ALLOW_PUBLIC_LINKS: 'true', LOGIN_RATE_PER_MINUTE: '1000' });
 const acme = await client(t, { name: 'Acme', bucket: 'media', tenant: { quota_bytes: 400_000 }, app: { allow_http: true } });
 const evil = await client(t, { name: EVIL, bucket: 'evil-bucket' });
 for (const key of ['reports/2026/summary.txt', 'reports/2026/data.csv', `${EVIL}.html`, 'readme.txt']) {
@@ -130,7 +130,7 @@ try {
   await firstSignIn(admin, root);
   const bucketId = acme.bucket.id;
   const PAGES = ['dashboard', 'search', 'search?q=reports', 'tenants', `tenants/${acme.tenant.id}`, `tenants/${evil.tenant.id}`, 'applications', `applications/${acme.app.id}`, 'buckets', `buckets/${bucketId}`, `buckets/${bucketId}?prefix=reports%2F2026%2F`,
-    'keys', 'reports/usage', 'reports/activity', 'reports/keys', 'reports/security', 'users', 'audit', 'system', 'updates', 'guide', 'account'];
+    'links', 'keys', 'reports/usage', 'reports/activity', 'reports/keys', 'reports/security', 'users', 'audit', 'system', 'updates', 'guide', 'account'];
   for (const route of PAGES) { await go(admin, `#/${route}`); await inspect(admin, `super ${route}`); }
   await go(admin, `#/buckets/${bucketId}`);
   assert.equal(await button(admin, 'Upload files').count(), 0, 'superadmin must not get an upload button');
@@ -231,6 +231,8 @@ try {
   await page.getByLabel('Files to upload').setInputFiles([upload, { name: 'photo & <b>.png', mimeType: 'image/png', buffer: crypto.randomBytes(5000) }]);
   await button(page, 'notes.txt').waitFor();
   await inspect(page, 'admin object browser');
+  assert.equal(await button(page, 'Share').count(), 0, 'no sharing where responses are encrypted');
+
   // Uploading the same name again asks before replacing.
   expected = [[412, '/object']];
   await page.getByLabel('Files to upload').setInputFiles([upload]);
@@ -252,6 +254,23 @@ try {
   await button(page, 'summary.txt').waitFor();
   await page.getByRole('navigation', { name: 'Prefix' }).getByRole('button', { name: 'media' }).click();
   await button(page, 'readme.txt').waitFor();
+
+  // Sharing: create a public link, open it without signing in, then revoke it.
+  await button(page.locator('tr', { hasText: 'readme.txt' }), 'Share').click();
+  await dialogOf(page).getByLabel('Link expires after').selectOption('');
+  await button(dialogOf(page), 'Create link').click();
+  await dialogOf(page).getByText('Never expires', { exact: true }).last().waitFor();
+  const shared = await dialogOf(page).locator('.share-link pre').innerText();
+  await inspect(page, 'admin share dialog');
+  const visitor = await browser.newContext({ ignoreHTTPSErrors: true });
+  assert.equal(await (await visitor.request.get(shared)).text(), 'content of readme.txt'.repeat(10));
+  await button(dialogOf(page), 'Close').click();
+  await go(page, '#/links');
+  await inspect(page, 'admin public links');
+  await button(page.locator('tr', { hasText: 'readme.txt' }), 'Revoke').click();
+  await page.getByText('No public links.', { exact: false }).waitFor();
+  assert.equal((await visitor.request.get(shared)).status(), 404);
+  await visitor.close();
 
   await go(page, '#/keys');
   await button(page, 'New access key').click();
@@ -302,7 +321,7 @@ try {
 
   // ---- Phone-sized screen ----
   await page.setViewportSize({ width: 375, height: 760 });
-  for (const route of ['dashboard', 'search?q=reports', 'tenants', `tenants/${acme.tenant.id}`, 'applications', `applications/${acme.app.id}`, 'buckets', `buckets/${bucketId}`, 'keys', 'reports/usage', 'reports/activity', 'reports/keys', 'reports/security', 'users', 'audit', 'guide', 'account']) {
+  for (const route of ['dashboard', 'search?q=reports', 'tenants', `tenants/${acme.tenant.id}`, 'applications', `applications/${acme.app.id}`, 'buckets', `buckets/${bucketId}`, 'links', 'keys', 'reports/usage', 'reports/activity', 'reports/keys', 'reports/security', 'users', 'audit', 'guide', 'account']) {
     await go(page, `#/${route}`); await inspect(page, `mobile ${route}`);
   }
   assert.equal(await page.getByRole('link', { name: 'Dashboard' }).isVisible(), false);

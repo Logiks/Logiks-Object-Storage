@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { testContext, fixture, chunks, readObject } from './helpers.js';
 import { copyProject, git, cleanEnv } from './project.js';
 import { Updater, readState, stateFile } from '../src/services/updater.js';
-import { schemaVersion } from '../src/db/schema.js';
+import { schemaVersion, LATEST_VERSION } from '../src/db/schema.js';
 import * as objects from '../src/services/objects.js';
 import { testServer } from './http.js';
 import { signedIn } from './console.js';
@@ -36,7 +36,7 @@ function repositories() {
 const append = (at, file, text) => fs.appendFileSync(at(file), text);
 const addMigration = at => {
   const file = at('src/db/schema.js');
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('export const LATEST_VERSION', `MIGRATIONS.push({ version: 2, name: 'add a column', async up(db) {
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('export const LATEST_VERSION', `MIGRATIONS.push({ version: MIGRATIONS.length + 1, name: 'add a column', async up(db) {
   if (!(await db.tableColumns('buckets')).includes('note')) await db.exec('ALTER TABLE buckets ADD COLUMN note VARCHAR(20)');
 } });
 export const LATEST_VERSION`));
@@ -108,10 +108,10 @@ describe('updates', { concurrency: false }, () => {
     i.updater.migrate = async function () { await migrate.call(this); migrated = await schemaVersion(i.t.db); };
     const state = await i.updater.start();
     i.updater.migrate = migrate;
-    assert.equal(migrated, 2, state.log.join('\n'));
+    assert.equal(migrated, LATEST_VERSION + 1, state.log.join('\n'));
     assert.equal(state.status, 'rolled back', state.log.join('\n'));
     assert.equal(i.repos.head(), before);
-    assert.equal(await schemaVersion(i.t.db), 1);
+    assert.equal(await schemaVersion(i.t.db), LATEST_VERSION);
     assert.equal((await i.t.db.tableColumns('buckets')).includes('note'), false);
     await i.intact();
   });
@@ -129,7 +129,7 @@ describe('updates', { concurrency: false }, () => {
     i.updater.install = async () => { installs++; };
     assert.equal((await i.updater.start()).status, 'succeeded');
     assert.equal(installs, 3);
-    assert.equal(await schemaVersion(i.t.db), 2);
+    assert.equal(await schemaVersion(i.t.db), LATEST_VERSION + 1);
     await i.intact();
   });
 
@@ -171,14 +171,14 @@ test('a version that fails on its first real start rolls itself back', async () 
     i.updater.runtime = { INVOCATION_ID: 'x' };
     const state = await i.updater.start({ restart: () => {} });
     assert.equal(state.pendingBoot, true, state.log.join('\n'));
-    assert.equal(await schemaVersion(i.t.db), 2);
+    assert.equal(await schemaVersion(i.t.db), LATEST_VERSION + 1);
     // What the supervisor does next: start the new code.
     const code = await new Promise(resolve => spawn(process.execPath, ['src/server.js'], { cwd: i.repos.installed, env: cleanEnv(i.t.env), stdio: 'ignore' }).on('exit', resolve));
     assert.equal(code, 1);
     const after = JSON.parse(fs.readFileSync(stateFile(i.t.config), 'utf8'));
     assert.equal(after.status, 'rolled back', after.log.join('\n'));
     assert.equal(i.repos.head(), before);
-    assert.equal(await schemaVersion(i.t.db), 1);
+    assert.equal(await schemaVersion(i.t.db), LATEST_VERSION);
     i.t.ctx.maintenance = false;
     await i.intact();
   } finally { await i.destroy(); }

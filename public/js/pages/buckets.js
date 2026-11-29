@@ -1,6 +1,7 @@
 // Buckets and the object browser.
 import { h } from '../dom.js';
 import { api, query, upload, BASE } from '../api.js';
+import { shareDialog } from './links.js';
 import { page, card, filteredTable, table, field, formDialog, confirmDialog, dialog, facts, toast } from '../ui.js';
 import { bytes, number, dateTime, date } from '../format.js';
 import { applicationOptions } from './shared.js';
@@ -36,6 +37,7 @@ export async function bucket({ id, query: params, reload }) {
   const prefix = params.prefix || '';
   const go = to => { location.hash = `#/buckets/${id}${query({ prefix: to })}`; };
   const download = key => `${BASE}/buckets/${id}/download${query({ key })}`;
+  const share = key => h('button', { type: 'button', onclick: () => shareDialog(id, key).catch(e => toast(e.message, 'error')) }, 'Share');
 
   function removeObject(key, done) {
     confirmDialog({
@@ -54,6 +56,7 @@ export async function bucket({ id, query: params, reload }) {
       ]),
       h('div', { class: 'actions' },
         info.canWrite && h('button', { type: 'button', class: 'danger', onclick: () => removeObject(o.key, close) }, 'Delete'),
+        info.canShare && share(o.key),
         h('a', { class: 'button', href: download(o.key), download: '' }, 'Download'),
         h('button', { type: 'button', onclick: close }, 'Close'))
     ]);
@@ -96,7 +99,7 @@ export async function bucket({ id, query: params, reload }) {
       { label: 'Size', value: r => r.size, render: r => r.folder ? '' : bytes(r.size), num: true },
       { label: 'Type', value: r => r.content_type, render: r => r.content_type || '' },
       { label: 'Modified', value: r => r.updated_at, render: r => r.folder ? '' : dateTime(r.updated_at), nowrap: true },
-      { label: 'Actions', render: r => !r.folder && h('div', { class: 'actions' }, h('a', { class: 'button', href: download(r.key), download: '' }, 'Download'), info.canWrite && h('button', { type: 'button', class: 'danger', onclick: () => removeObject(r.key) }, 'Delete')) }
+      { label: 'Actions', render: r => !r.folder && h('div', { class: 'actions' }, info.canShare && share(r.key), h('a', { class: 'button', href: download(r.key), download: '' }, 'Download'), info.canWrite && h('button', { type: 'button', class: 'danger', onclick: () => removeObject(r.key) }, 'Delete')) }
     ], rows, { empty: prefix ? 'Nothing under this prefix' : 'This bucket is empty' }),
     data.nextCursor ? h('p', {}, h('button', { type: 'button', onclick: () => load(data.nextCursor).catch(e => toast(e.message, 'error')) }, 'Load more')) : '');
   }

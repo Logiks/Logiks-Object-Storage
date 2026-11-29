@@ -5,13 +5,14 @@ import * as applications from '../../services/applications.js';
 import { createBucket, deleteBucket } from '../../services/buckets.js';
 import * as keys from '../../services/accesskeys.js';
 import * as objects from '../../services/objects.js';
+import * as links from '../../services/links.js';
 import { usage } from '../../services/quotas.js';
 import { confirmPassword } from '../../services/users.js';
 import { parseJson } from '../../util.js';
 import { body } from '../../http/common.js';
 import { sendObject } from '../../api/download.js';
-import { publicUrl } from '../../api/app.js';
-import { appFor, bucketFor, canWrite, keyFor, record, requireConfirmation, requireString, requireSuper, requireWrite, tenantFilter, tenantFor } from '../context.js';
+import { linkUrl, publicUrl } from '../../api/app.js';
+import { appFor, bucketFor, canWrite, keyFor, record, requireConfirmation, requireString, requireSuper, requireWrite, tenantFilter, tenantFor, visible } from '../context.js';
 
 const num = value => value === null ? null : Number(value);
 const limits = row => ({ quota_bytes: num(row.quota_bytes), quota_objects: num(row.quota_objects), quota_object_size: num(row.quota_object_size), quota_buckets: num(row.quota_buckets), rate_limit_rpm: num(row.rate_limit_rpm) });
@@ -149,7 +150,9 @@ export function storageRoutes(router, ctx) {
   router.get('/buckets/:id', async (req, res) => {
     const bucket = await bucketFor(ctx, req, req.params.id);
     const row = await ctx.db.get(`${BUCKETS} WHERE b.id=?`, [bucket.id]);
-    res.json({ ...bucketView(row), canWrite: canWrite(ctx, req.user, row.tenant_id) });
+    const { encrypt_responses } = await applications.getApplication(ctx, row.app_id);
+    const writable = canWrite(ctx, req.user, row.tenant_id);
+    res.json({ ...bucketView(row), canWrite: writable, canShare: writable && ctx.config.allowPublicLinks && !encrypt_responses });
   });
   router.delete('/buckets/:id', async (req, res) => {
     const bucket = await bucketFor(ctx, req, req.params.id);
@@ -200,6 +203,50 @@ export function storageRoutes(router, ctx) {
     await objects.head(ctx, bucket, key);
     await objects.remove(ctx, bucket, key);
     await audited(req, 'object.delete', bucket.tenant_id, 'object', `${bucket.name}/${key}`);
+    res.status(204).end();
+  });
+
+  // ---- Public links ----
+  const LINKS = 'SELECT l.*, b.name AS bucket_name, a.name AS app_name, a.status AS app_status, a.encrypt_responses, t.status AS tenant_status FROM public_links l JOIN buckets b ON b.id=l.bucket_id JOIN applications a ON a.id=l.app_id JOIN tenants t ON t.id=l.tenant_id';
+  // The address grants access to the file, so only those who may change it see it.
+  async function linkViews(req, rows) {
+    const found = new Map();
+    return Promise.all(rows.map(async row => {
+      const writable = canWrite(ctx, req.user, row.tenant_id);
+      if (writable && !found.has(row.tenant_id)) found.set(row.tenant_id, tenants.getTenant(ctx, row.tenant_id));
+      const works = ctx.config.allowPublicLinks && !row.encrypt_responses && row.app_status === 'active' && row.tenant_status === 'active';
+      return {
+        id: row.id, bucketId: row.bucket_id, bucket: row.bucket_name, appId: row.app_id, appName: row.app_name, key: row.key,
+        url: writable ? linkUrl(ctx.config, links.linkToken(ctx, await found.get(row.tenant_id), row), row.key) : null,
+        status: links.linkStatus(row) === 'expired' ? 'expired' : works ? 'active' : 'blocked',
+        expiresAt: row.expires_at, createdBy: row.created_by, createdAt: row.created_at, canWrite: writable
+      };
+    }));
+  }
+  router.get('/links', async (req, res) => {
+    const tenantId = await tenantFilter(ctx, req, req.query.tenant);
+    const where = [], params = [];
+    if (tenantId) { where.push('l.tenant_id=?'); params.push(tenantId); }
+    if (req.query.bucket) { where.push('l.bucket_id=?'); params.push((await bucketFor(ctx, req, req.query.bucket)).id); }
+    if (req.query.key !== undefined) { where.push('l.`key`=?'); params.push(Buffer.from(keyOf(req))); }
+    const rows = await ctx.db.all(`${LINKS}${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY l.created_at DESC LIMIT 5000`, params);
+    res.json({ enabled: ctx.config.allowPublicLinks, links: await linkViews(req, rows) });
+  });
+  router.post('/buckets/:id/links', async (req, res) => {
+    const bucket = await bucketFor(ctx, req, req.params.id);
+    requireWrite(ctx, req, bucket.tenant_id);
+    const app = await applications.getApplication(ctx, bucket.app_id);
+    const { link } = await links.createLink(ctx, app, bucket, requireString(req.body.key, 'key'), req.body, req.user.username);
+    await audited(req, 'link.create', bucket.tenant_id, 'object', `${bucket.name}/${link.key}`, { link: link.id, expiresAt: link.expires_at });
+    const [view] = await linkViews(req, await ctx.db.all(`${LINKS} WHERE l.id=?`, [link.id]));
+    res.status(201).json(view);
+  });
+  router.delete('/links/:id', async (req, res) => {
+    const link = await visible(req, () => links.getLink(ctx, req.params.id), 'Link', 'NoSuchLink');
+    requireWrite(ctx, req, link.tenant_id);
+    const bucket = await ctx.db.get('SELECT name FROM buckets WHERE id=?', [link.bucket_id]);
+    await links.deleteLink(ctx, link);
+    await audited(req, 'link.delete', link.tenant_id, 'object', `${bucket?.name}/${link.key}`, { link: link.id });
     res.status(204).end();
   });
 

@@ -11,6 +11,7 @@ import { report } from './pages/reports.js';
 import { users, audit, system } from './pages/admin.js';
 import { updates } from './pages/updates.js';
 import { guide } from './pages/guide.js';
+import { links } from './pages/links.js';
 import { account, passwordForm } from './pages/account.js';
 
 const root = document.getElementById('app');
@@ -18,12 +19,12 @@ const superadmin = () => state.session.permissions.superadmin;
 
 const NAV = [
   ['Overview', [['dashboard', 'Dashboard'], ['search', 'Search']]],
-  ['Storage', [['tenants', 'Tenants'], ['applications', 'Applications'], ['buckets', 'Buckets and objects'], ['keys', 'Access keys']]],
+  ['Storage', [['tenants', 'Tenants'], ['applications', 'Applications'], ['buckets', 'Buckets and objects'], ['links', 'Public links'], ['keys', 'Access keys']]],
   ['Reports', [['reports/usage', 'Usage and quotas'], ['reports/activity', 'Activity'], ['reports/keys', 'Key health'], ['reports/security', 'Security']]],
   ['Administration', [['users', 'Users'], ['audit', 'Audit log'], ['system', 'System info', superadmin], ['updates', 'Updates', superadmin]]],
   ['Help', [['guide', 'Integration guide'], ['account', 'My account']]]
 ];
-const ROUTES = { dashboard, search, tenants, applications, buckets, keys, users, audit, system, updates, guide, account };
+const ROUTES = { dashboard, search, tenants, applications, buckets, links, keys, users, audit, system, updates, guide, account };
 const DETAIL = { tenants: tenant, applications: application, buckets: bucket };
 
 function parseRoute() {

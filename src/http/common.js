@@ -36,7 +36,7 @@ export function errorHandler(ctx) {
     if (!known && error instanceof URIError) known = new AppError(400, 'InvalidRequest', 'The URL is not correctly encoded');
     if (!known && (error.status === 400 || error.statusCode === 400)) known = new AppError(400, 'InvalidRequest', 'The request is not valid');
     const aborted = req.aborted || res.destroyed || error.code === 'ERR_STREAM_PREMATURE_CLOSE';
-    if (!known && !aborted) ctx.log.error('Request failed', { method: req.method, path: req.path, error });
+    if (!known && !aborted) ctx.log.error('Request failed', { method: req.method, path: req.path.startsWith('/p/') ? '/p/[token]' : req.path, error });
     if (res.headersSent) return res.destroy();
     if (aborted) return res.destroy();
     // Drop anything already prepared for a successful response.

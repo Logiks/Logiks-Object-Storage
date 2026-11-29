@@ -37,6 +37,7 @@ export const SETTINGS = [
   ['AUTH_METHODS', 'hmac,bearer', 'Access-key authentication methods that are switched on'],
   ['CLOCK_SKEW_SECONDS', '300', 'Allowed difference between client and server time for signed requests'],
   ['PRESIGN_MAX_SECONDS', '604800', 'Longest lifetime of a presigned link'],
+  ['ALLOW_PUBLIC_LINKS', 'false', 'Allow public links: URLs that download one file without a key, with or without an expiry'],
   ['MAX_OBJECT_SIZE', '107374182400', 'Largest object in bytes'],
   ['MIN_PART_SIZE', '5242880', 'Smallest multipart part in bytes, except the last one'],
   ['UPLOAD_EXPIRY_HOURS', '24', 'Unfinished multipart uploads older than this are removed'],
@@ -105,8 +106,8 @@ export function loadConfig(env = process.env) {
   if (!requireHttps && certFile) throw new Error('REQUIRE_HTTPS=false serves plain HTTP: remove TLS_CERT_FILE and TLS_KEY_FILE, or set REQUIRE_HTTPS=true');
 
   const consolePath = text('CONSOLE_PATH').replace(/\/+$/, '');
-  if (consolePath && (!/^(\/[a-z0-9_-]+)+$/i.test(consolePath) || /^\/(api|objects)(\/|$)/i.test(consolePath))) {
-    throw new Error('CONSOLE_PATH must look like /admin, and cannot be under /api or /objects');
+  if (consolePath && (!/^(\/[a-z0-9_-]+)+$/i.test(consolePath) || /^\/(api|objects|p)(\/|$)/i.test(consolePath))) {
+    throw new Error('CONSOLE_PATH must look like /admin, and cannot be under /api, /objects or /p');
   }
 
   const proxies = new net.BlockList();
@@ -147,6 +148,7 @@ export function loadConfig(env = process.env) {
     authMethods,
     clockSkew: int('CLOCK_SKEW_SECONDS', 30, 3600),
     presignMax: int('PRESIGN_MAX_SECONDS', 1, 604800),
+    allowPublicLinks: flag('ALLOW_PUBLIC_LINKS'),
     maxObjectSize: int('MAX_OBJECT_SIZE', 1),
     minPartSize: int('MIN_PART_SIZE', 0),
     uploadExpiryHours: int('UPLOAD_EXPIRY_HOURS', 1),

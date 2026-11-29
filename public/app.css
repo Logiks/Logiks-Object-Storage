@@ -154,6 +154,7 @@ td .actions { flex-wrap: wrap; gap: 6px; }
 td button:not(.link), td .button { min-height: 30px; padding: 3px 10px; font-size: 13px; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.nowrap { white-space: nowrap; }
+td:first-child { min-width: 130px; }
 @media (min-width: 1280px) { td .actions { flex-wrap: nowrap; } }
 .empty { padding: 44px var(--s5); text-align: center; color: var(--muted); }
 
@@ -202,6 +203,15 @@ dialog input, dialog select, dialog textarea { background-color: var(--surface);
 .secret { display: flex; gap: var(--s2); align-items: flex-start; margin-bottom: var(--s3); }
 .secret pre { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+
+.share-key { overflow-wrap: anywhere; }
+dialog > .notice { margin-bottom: var(--s4); }
+.share-list { display: flex; flex-direction: column; }
+.share-link { border-top: 1px solid var(--border); padding: var(--s3) 0 0; margin-top: var(--s3); }
+.share-link .secret { margin-bottom: var(--s2); }
+.share-link pre { user-select: all; }
+.share-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.share-meta button { margin-left: auto; }
 
 /* ---- Meters, facts, breadcrumbs ---- */
 .meter { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--s4); }
@@ -264,6 +274,7 @@ dl.facts > :nth-last-child(-n+2) { border-bottom: 0; }
   --i-buckets: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='5.5' rx='8' ry='2.5'/%3E%3Cpath d='M4 5.5 6 19c.3 1.2 2.8 2 6 2s5.700-.8 6-2l2-13.5'/%3E%3C/svg%3E");
   --i-objects: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6'/%3E%3C/svg%3E");
   --i-stored: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='7' rx='2'/%3E%3Crect x='3' y='13' width='18' height='7' rx='2'/%3E%3Cpath d='M7 7.5h.01M7 16.5h.01'/%3E%3C/svg%3E");
+  --i-links: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1'/%3E%3Cpath d='M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1'/%3E%3C/svg%3E");
   --i-keys: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15' r='4.5'/%3E%3Cpath d='m11.2 11.8 8.3-8.3M16 7l3 3M14 9l2 2'/%3E%3C/svg%3E");
   --i-usage: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9v9z'/%3E%3Cpath d='M16 3.9A9 9 0 0 1 20.1 8H16z'/%3E%3C/svg%3E");
   --i-activity: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-8 4 16 3-8h4'/%3E%3C/svg%3E");
@@ -287,6 +298,7 @@ dl.facts > :nth-last-child(-n+2) { border-bottom: 0; }
 .nav-group a[data-path="tenants"] { --icon: var(--i-tenants); }
 .nav-group a[data-path="applications"] { --icon: var(--i-applications); }
 .nav-group a[data-path="buckets"] { --icon: var(--i-buckets); }
+.nav-group a[data-path="links"] { --icon: var(--i-links); }
 .nav-group a[data-path="keys"] { --icon: var(--i-keys); }
 .nav-group a[data-path="reports/usage"] { --icon: var(--i-usage); }
 .nav-group a[data-path="reports/activity"] { --icon: var(--i-activity); }

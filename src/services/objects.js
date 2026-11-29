@@ -162,6 +162,7 @@ export async function remove(ctx, bucket, key) {
     const row = await find(ctx, bucket, key, q);
     if (!row) return null;
     await q.run('DELETE FROM stored_objects WHERE bucket_id=? AND `key`=?', [bucket.id, Buffer.from(key)]);
+    await q.run('DELETE FROM public_links WHERE bucket_id=? AND `key`=?', [bucket.id, Buffer.from(key)]);
     await q.run('UPDATE buckets SET object_count=object_count-1, bytes_used=bytes_used-? WHERE id=?', [Number(row.size), bucket.id]);
     return objectBlobs(row);
   });

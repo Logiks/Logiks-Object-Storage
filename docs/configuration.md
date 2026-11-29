@@ -62,6 +62,7 @@ Per-tenant and per-application quotas and rate limits are set in the console. Ra
 | `AUTH_METHODS` | `hmac,bearer` | Access-key authentication methods that are switched on |
 | `CLOCK_SKEW_SECONDS` | `300` | Allowed difference between client and server time for signed requests |
 | `PRESIGN_MAX_SECONDS` | `604800` | Longest lifetime of a presigned link |
+| `ALLOW_PUBLIC_LINKS` | `false` | Allow public links: URLs that download one file without a key, with or without an expiry |
 | `MAX_OBJECT_SIZE` | `107374182400` | Largest object in bytes |
 | `MIN_PART_SIZE` | `5242880` | Smallest multipart part in bytes, except the last one |
 | `UPLOAD_EXPIRY_HOURS` | `24` | Unfinished multipart uploads older than this are removed |
@@ -107,6 +108,17 @@ Web updates need a Git checkout and, for restarting, PM2 or systemd. Logs are JS
 |---|---|---|
 | Encrypt responses | off | API downloads are encrypted with the application's response key. A download without the header `x-los-response-encryption: v1` is refused with `ResponseEncryptionRequired`. Console downloads are not affected. |
 | Allow plain HTTP | off | The application may use the plain-HTTP port. Also needs `ALLOW_HTTP=true`. Only signed (HMAC) requests and presigned links are accepted there. |
+
+## Public links
+
+With `ALLOW_PUBLIC_LINKS=true`, files can be shared from the console (**Share**) or with a read/write access key. A link downloads one file without signing in, until it expires (optionally never) or is revoked. **Public links** in the console lists them all.
+
+- Setting it back to `false` stops every link from working; they return when it is switched on again.
+- A link follows the file's name: replacing the content keeps the link, deleting the file removes it.
+- Revoking or expiring the access key that created a link does **not** end the link. Revoke the link itself.
+- Links stop working while the tenant or application is disabled, and applications with "Encrypt responses" cannot use them.
+- Links use `PUBLIC_BASE_URL` and are never served on the plain-HTTP port.
+- The service keeps the token out of its logs. Configure any proxy in front of it not to log paths under `/p/`.
 
 ## Removed settings
 

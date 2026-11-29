@@ -10,7 +10,7 @@ A self-hosted, multi-tenant object storage service with a JSON REST API and a we
 
 - **Tenant → application → bucket → object**, with strict isolation
 - Access keys per application: HMAC-signed or bearer, read-only or read/write, bucket limits, expiry, revocation, last use
-- Uploads and downloads, listing with prefixes and cursors, multipart, ranges, conditional requests, presigned links, copy
+- Uploads and downloads, listing with prefixes and cursors, multipart, ranges, conditional requests, presigned links, optional public links, copy
 - Quotas (storage, objects, object size, buckets) and rate limits
 - **Encryption at rest** (AES-256-GCM envelope encryption, always on), optional per-application response encryption, TLS
 - Console: dashboard, object browser, search, reports with CSV export, users with TOTP, audit log, updates
@@ -37,7 +37,7 @@ API on `https://localhost:8080`, console on `https://localhost:8081`. The full w
 | [Quickstart](docs/quickstart.md) | First installation to first file |
 | [Installing and operating](docs/bootstrap.md) | Proxy, PM2, systemd, Docker, backups, key rotation, updates |
 | [Configuration](docs/configuration.md) | Every setting |
-| [Integration](docs/integration.md) | API, signing, errors, clients, response encryption |
+| [Developer integration guide](docs/integration.md) | Hand this to developers: API, examples, signing, sharing, errors, response encryption |
 | [openapi.yaml](openapi.yaml) | Admin API |
 | [curl.txt](curl.txt) | Runnable curl examples |
 
@@ -62,8 +62,6 @@ Each chunk is bound to its tenant, bucket, object key, version, part and positio
 - No S3 protocol, versioning, lifecycle rules, ACLs, public buckets, CORS, or notifications.
 - Individual object uploads and deletions made with access keys are counted in activity reports but not written to the audit log.
 - The audit log is an ordinary database table, not tamper-evident.
-
-See also [what the API does not support](docs/integration.md#not-supported).
 
 ## Development
 

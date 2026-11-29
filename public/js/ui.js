@@ -14,7 +14,7 @@ export const page = (title, actions, ...content) =>
 
 export const card = (title, ...content) => h('section', { class: 'card' }, title && h('h2', {}, title), content);
 export const badge = (text, kind = '') => h('span', { class: `badge ${kind}` }, text);
-export const statusBadge = value => badge(value, { active: 'good', success: 'good', ok: 'good', disabled: 'critical', revoked: 'critical', failure: 'critical', critical: 'critical', expired: 'warning', warning: 'warning', 'expiring soon': 'warning', unused: 'warning' }[value] || '');
+export const statusBadge = value => badge(value, { active: 'good', success: 'good', ok: 'good', disabled: 'critical', revoked: 'critical', blocked: 'critical', failure: 'critical', critical: 'critical', expired: 'warning', warning: 'warning', 'expiring soon': 'warning', unused: 'warning' }[value] || '');
 export const facts = entries => h('dl', { class: 'facts' }, entries.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
 
 // columns: { label, value(row), render?(row), num? }. Click a heading to sort.
