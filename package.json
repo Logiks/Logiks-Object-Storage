@@ -3,16 +3,18 @@
     "version": "0.1.0",
     "private": true,
     "type": "module",
-    "scripts":
-    {
+    "scripts": {
         "start": "node src/server.js",
         "dev": "node --watch src/server.js"
     },
-    "dependencies":
-    {
+    "dependencies": {
         "better-sqlite3": "^11.10.0",
         "express": "^5.1.0",
         "mime-types": "^3.0.1",
+        "mysql2": "^3.24.6",
         "uuid": "^11.1.0"
+    },
+    "allowScripts": {
+        "better-sqlite3@11.10.0": true
     }
 }

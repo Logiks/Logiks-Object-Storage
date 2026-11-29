@@ -13,6 +13,43 @@ Health: `GET /api/v1/health`
 
 All API endpoints except health require `x-api-key`.
 
+## Database
+
+Object metadata is stored in SQLite by default (`DB_PATH`). Files are always stored on disk.
+
+To use MySQL (8.0.19+) instead, set `DB_DRIVER=mysql` and the `MYSQL_*` variables in `.env`. Tables are created on startup. To run the bundled MySQL container:
+
+```bash
+DB_DRIVER=mysql docker compose --profile mysql up -d --build
+```
+
+For an external MySQL server, create the database first, point `MYSQL_HOST` at it and run `docker compose up -d --build`.
+
+Notes for MySQL:
+
+- Object keys are limited to 1024 bytes.
+- Prefix listing is case-sensitive (SQLite ignores ASCII case).
+- Switching drivers does not migrate existing metadata.
+
+## Encryption at rest
+
+Off by default. To enable it, set these in `.env` and restart:
+
+```bash
+ENCRYPTION_ENABLED=true
+ENCRYPTION_MASTER_KEY=<output of: openssl rand -base64 32>
+```
+
+New uploads, including multipart parts, are encrypted with AES-256-GCM before they are written to disk, using a separate key per file that is wrapped by the master key. Downloads, including Range requests, are decrypted on the fly. Sizes, hashes and ETags describe the original content.
+
+- **Keep the master key safe and backed up, away from the data volume.** Encrypted files cannot be recovered without it.
+- Existing files are not converted. They stay unencrypted until uploaded again.
+- To stop encrypting new uploads, set `ENCRYPTION_ENABLED=false` and keep the key, which is still needed to read encrypted files.
+- Changing the master key is not supported: files encrypted with the old key become unreadable.
+- Not encrypted: bucket names, object keys (also visible as file names) and database metadata, including content types, sizes and SHA-256 hashes.
+- This does not protect data in transit. Use a TLS reverse proxy.
+- Once upgraded, do not run an older version of the server against encrypted data: it would serve the encrypted bytes.
+
 ## Upload a large file
 
 ```bash
