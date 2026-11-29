@@ -2,35 +2,38 @@ services:
   object-storage:
     build: .
     container_name: logiks-object-storage
+    # The owner of ./data and ./certs. Run: UID=$(id -u) GID=$(id -g) docker compose up -d
+    user: "${UID:-1000}:${GID:-1000}"
     ports:
       - "8080:8080"
+      - "127.0.0.1:8081:8081"        # console: this machine only
+      # - "8082:8082"                # plain-HTTP API; also needs ALLOW_HTTP=true
+    env_file: .env
     environment:
-      PORT: 8080
+      DATA_DIR: /data
       STORAGE_ROOT: /data/objects
       TMP_ROOT: /data/tmp
-      DB_DRIVER: ${DB_DRIVER:-sqlite}
       DB_PATH: /data/metadata.db
+      BACKUP_DIR: /data/backups
+      HOST: 0.0.0.0
+      CONSOLE_HOST: 0.0.0.0
+      TLS_CERT_FILE: /certs/server.pem
+      TLS_KEY_FILE: /certs/server-key.pem
+      DB_DRIVER: ${DB_DRIVER:-sqlite}
       MYSQL_HOST: ${MYSQL_HOST:-mysql}
-      MYSQL_PORT: ${MYSQL_PORT:-3306}
       MYSQL_USER: ${MYSQL_USER:-object_storage}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-object_storage}
-      MYSQL_CONNECTION_LIMIT: ${MYSQL_CONNECTION_LIMIT:-10}
-      PUBLIC_BASE_URL: http://localhost:8080
-      STORAGE_API_KEY: change-me
-      PRESIGN_SECRET: change-this-to-a-long-random-secret
-      MAX_OBJECT_SIZE: 107374182400
-      ENCRYPTION_ENABLED: ${ENCRYPTION_ENABLED:-false}
-      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:-}
     volumes:
       - ./data:/data
+      - ./certs:/certs:ro
     restart: unless-stopped
     depends_on:
       mysql:
         condition: service_healthy
         required: false
 
-  # Optional bundled MySQL: docker compose --profile mysql up
+  # Optional bundled MySQL: DB_DRIVER=mysql docker compose --profile mysql up
   mysql:
     image: mysql:8.4
     profiles: ["mysql"]

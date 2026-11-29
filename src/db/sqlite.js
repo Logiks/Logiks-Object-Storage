@@ -1,41 +1,77 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
+import { decode, quote } from './index.js';
 
 export function createSqliteDb(file) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const db = new Database(file);
-  db.pragma('journal_mode = WAL');
-  db.exec(`CREATE TABLE IF NOT EXISTS objects (
-    bucket TEXT NOT NULL, key TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
-    content_type TEXT, etag TEXT NOT NULL, encrypted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-    PRIMARY KEY(bucket,key)
-  );
-  CREATE TABLE IF NOT EXISTS multipart_uploads (
-    upload_id TEXT PRIMARY KEY, bucket TEXT NOT NULL, key TEXT NOT NULL,
-    content_type TEXT, created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'
-  );
-  CREATE TABLE IF NOT EXISTS multipart_parts (
-    upload_id TEXT NOT NULL, part_number INTEGER NOT NULL, path TEXT NOT NULL,
-    size INTEGER NOT NULL, sha256 TEXT NOT NULL, encrypted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
-    PRIMARY KEY(upload_id, part_number)
-  );`);
-  // Add columns introduced after a database was first created.
-  for (const table of ['objects', 'multipart_parts']) {
-    if (!db.pragma(`table_info(${table})`).some(c => c.name === 'encrypted'))
-      db.exec(`ALTER TABLE ${table} ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0`);
-  }
-  return {
-    maxKeyBytes: Infinity,
-    async get(sql, params = []) { return db.prepare(sql).get(...params); },
-    async all(sql, params = []) { return db.prepare(sql).all(...params); },
-    async run(sql, params = []) { db.prepare(sql).run(...params); },
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  // Create the file first so that it, and the WAL files that copy its mode, are owner-only.
+  fs.closeSync(fs.openSync(file, 'a', 0o600));
+  for (const name of [file, `${file}-wal`, `${file}-shm`]) if (fs.existsSync(name)) fs.chmodSync(name, 0o600);
+  const raw = new Database(file);
+  raw.pragma('journal_mode = WAL');
+  raw.pragma('busy_timeout = 10000');
+  raw.pragma('synchronous = FULL');
+
+  const statements = new Map();
+  const prepare = sql => {
+    let statement = statements.get(sql);
+    if (!statement) {
+      if (statements.size > 500) statements.clear();
+      statements.set(sql, statement = raw.prepare(sql));
+    }
+    return statement;
+  };
+  const query = {
+    dialect: 'sqlite',
+    lock: '',
+    async get(sql, params = []) { return decode(prepare(sql).get(...params)); },
+    async all(sql, params = []) { return prepare(sql).all(...params).map(decode); },
+    async run(sql, params = []) { return { changes: prepare(sql).run(...params).changes }; },
     async upsert(table, row, conflictColumns, updateColumns) {
       const columns = Object.keys(row);
-      db.prepare(`INSERT INTO ${table}(${columns.map(c => `\`${c}\``).join(',')}) VALUES(${columns.map(() => '?').join(',')})
-        ON CONFLICT(${conflictColumns.map(c => `\`${c}\``).join(',')}) DO UPDATE SET ${updateColumns.map(c => `\`${c}\`=excluded.\`${c}\``).join(',')}`)
+      prepare(`INSERT INTO ${table}(${quote(columns)}) VALUES(${columns.map(() => '?').join(',')})
+        ON CONFLICT(${quote(conflictColumns)}) DO UPDATE SET ${updateColumns.map(c => `\`${c}\`=excluded.\`${c}\``).join(',')}`)
         .run(...Object.values(row));
     },
-    async close() { db.close(); }
+    async insert(table, row) {
+      const columns = Object.keys(row);
+      try { prepare(`INSERT INTO ${table}(${quote(columns)}) VALUES(${columns.map(() => '?').join(',')})`).run(...Object.values(row)); }
+      catch (e) { throw /UNIQUE|PRIMARYKEY/.test(e.code) ? Object.assign(e, { duplicate: true }) : e; }
+    },
+    // Inserts a counter row, or adds to the counters of an existing one.
+    async increment(table, keys, counters) {
+      const row = { ...keys, ...counters }, columns = Object.keys(row);
+      prepare(`INSERT INTO ${table}(${quote(columns)}) VALUES(${columns.map(() => '?').join(',')})
+        ON CONFLICT(${quote(Object.keys(keys))}) DO UPDATE SET ${Object.keys(counters).map(c => `\`${c}\`=\`${c}\`+excluded.\`${c}\``).join(',')}`)
+        .run(...Object.values(row));
+    }
+  };
+
+  // There is one connection, so while a transaction is open every other query waits.
+  let queue = Promise.resolve();
+  const exclusive = work => {
+    const result = queue.then(work);
+    queue = result.catch(() => {});
+    return result;
+  };
+  const guarded = Object.fromEntries(['get', 'all', 'run', 'insert', 'upsert', 'increment'].map(name => [name, (...args) => exclusive(() => query[name](...args))]));
+
+  return {
+    ...query,
+    ...guarded,
+    // The callback must use only the query object it is given.
+    tx(work, { readOnly = false } = {}) {
+      return exclusive(async () => {
+        // A read-only transaction gives a consistent view without blocking other processes' writes.
+        raw.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
+        try { const result = await work(query); raw.exec('COMMIT'); return result; }
+        catch (e) { if (raw.inTransaction) raw.exec('ROLLBACK'); throw e; }
+      });
+    },
+    async exec(sql) { return exclusive(() => raw.exec(sql)); },
+    async listTables() { return exclusive(() => raw.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r => r.name)); },
+    async tableColumns(table) { return exclusive(() => raw.pragma(`table_info(${table})`).map(c => c.name)); },
+    async close() { await queue; raw.close(); }
   };
 }

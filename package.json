@@ -1,20 +1,31 @@
 {
     "name": "logiks-object-storage",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "private": true,
     "type": "module",
+    "engines": {
+        "node": ">=22.12"
+    },
     "scripts": {
         "start": "node src/server.js",
-        "dev": "node --watch src/server.js"
+        "dev": "node --watch src/server.js",
+        "test": "node --test --test-concurrency=4 \"test/*.test.js\"",
+        "test:mysql": "node scripts/test-mysql.js",
+        "test:browser": "node test/browser/check.js",
+        "migrate": "node scripts/migrate.js",
+        "check": "node scripts/check.js"
     },
     "dependencies": {
         "better-sqlite3": "^11.10.0",
         "express": "^5.1.0",
         "mime-types": "^3.0.1",
-        "mysql2": "^3.24.6",
-        "uuid": "^11.1.0"
+        "mysql2": "^3.24.6"
     },
     "allowScripts": {
         "better-sqlite3@11.10.0": true
+    },
+    "devDependencies": {
+        "axios": "^1.21.1",
+        "playwright": "^1.65.1"
     }
 }

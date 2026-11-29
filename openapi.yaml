@@ -1,0 +1,344 @@
+openapi: 3.1.0
+info:
+  title: Logiks Object Storage admin API
+  version: 0.2.0
+  license: { name: MIT, identifier: MIT }
+  description: |
+    The API behind the console, on the console port, over HTTPS only. (The object API for
+    access keys is described in docs/integration.md.)
+
+    Sign in with `POST /login`; the session cookie and the `csrfToken` in the reply are
+    needed afterwards. Every request other than GET must send `x-csrf-token`. Browsers'
+    cross-site requests are refused.
+
+    Roles: a **tenantadmin** sees and changes only their own tenant; anything else answers
+    404. A **superadmin** sees all tenants and manages tenants and users, but receives 403
+    `SuperadminReadOnly` when changing applications, buckets, objects or keys unless
+    SUPERADMIN_TENANT_WRITE=true. Until a one-time initial password has been replaced only
+    the session, password and sign-out operations work (403 `PasswordChangeRequired`).
+
+    Destructive operations require `confirm` to equal the name of the thing affected.
+servers:
+  - url: https://localhost:8081/api/admin/v1
+security: [{ session: [] }]
+tags:
+  - { name: Session }
+  - { name: Account }
+  - { name: Tenants }
+  - { name: Applications }
+  - { name: Buckets }
+  - { name: Objects }
+  - { name: Access keys }
+  - { name: Insight }
+  - { name: Users }
+  - { name: Updates }
+paths:
+  /login:
+    post:
+      tags: [Session]
+      operationId: login
+      summary: Sign in
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Login' }
+      responses:
+        '200': { $ref: '#/components/responses/Session' }
+        '401': { description: '`LoginFailed`, or `TotpRequired` when a code must be added', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '415': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /logout:
+    post: { tags: [Session], operationId: logout, summary: Sign out, parameters: [{ $ref: '#/components/parameters/Csrf' }], responses: { '204': { description: Signed out }, '401': { $ref: '#/components/responses/Problem' } } }
+  /session:
+    get: { tags: [Session], operationId: session, summary: Current user, permissions and CSRF token, responses: { '200': { $ref: '#/components/responses/Session' }, '401': { $ref: '#/components/responses/Problem' } } }
+  /account:
+    patch:
+      tags: [Account]
+      operationId: updateAccount
+      summary: Change your display name
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { display_name: { type: string } } } } } }
+      responses: { '200': { description: The user }, default: { $ref: '#/components/responses/Problem' } }
+  /account/password:
+    post:
+      tags: [Account]
+      operationId: changePassword
+      summary: Change your password and end your other sessions
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [currentPassword, newPassword], properties: { currentPassword: { type: string }, newPassword: { type: string } } } } } }
+      responses: { '204': { description: Changed }, default: { $ref: '#/components/responses/Problem' } }
+  /account/sessions:
+    get: { tags: [Account], operationId: listSessions, summary: Your sessions, responses: { '200': { description: Sessions }, default: { $ref: '#/components/responses/Problem' } } }
+  /account/sessions/revoke:
+    post: { tags: [Account], operationId: revokeSessions, summary: Sign out your other sessions, parameters: [{ $ref: '#/components/parameters/Csrf' }], responses: { '204': { description: Done }, default: { $ref: '#/components/responses/Problem' } } }
+  /account/totp/setup:
+    post: { tags: [Account], operationId: totpSetup, summary: Create a TOTP secret (shown once), parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Password' }, responses: { '200': { description: '`secret` (base32) and `uri` (otpauth)' }, default: { $ref: '#/components/responses/Problem' } } }
+  /account/totp/confirm:
+    post:
+      tags: [Account]
+      operationId: totpConfirm
+      summary: Turn TOTP on with a code from the new secret
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string } } } } } }
+      responses: { '204': { description: On }, default: { $ref: '#/components/responses/Problem' } }
+  /account/totp/disable:
+    post:
+      tags: [Account]
+      operationId: totpDisable
+      summary: Turn TOTP off
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [password, code], properties: { password: { type: string }, code: { type: string } } } } } }
+      responses: { '204': { description: Off }, default: { $ref: '#/components/responses/Problem' } }
+
+  /tenants:
+    get: { tags: [Tenants], operationId: listTenants, summary: Visible tenants with usage, responses: { '200': { description: Tenants }, default: { $ref: '#/components/responses/Problem' } } }
+    post: { tags: [Tenants], operationId: createTenant, summary: Create a tenant (superadmin), parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Tenant' }, responses: { '201': { description: The tenant }, default: { $ref: '#/components/responses/Problem' } } }
+  /tenants/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get: { tags: [Tenants], operationId: getTenant, summary: One tenant, responses: { '200': { description: The tenant }, default: { $ref: '#/components/responses/Problem' } } }
+    patch: { tags: [Tenants], operationId: updateTenant, summary: Change name, status or quotas (superadmin), parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Tenant' }, responses: { '200': { description: The tenant }, default: { $ref: '#/components/responses/Problem' } } }
+    delete: { tags: [Tenants], operationId: deleteTenant, summary: Delete an empty tenant and its users (superadmin), parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Confirm' }, responses: { '204': { description: Deleted }, default: { $ref: '#/components/responses/Problem' } } }
+
+  /applications:
+    get: { tags: [Applications], operationId: listApplications, summary: Applications, parameters: [{ $ref: '#/components/parameters/Tenant' }], responses: { '200': { description: Applications }, default: { $ref: '#/components/responses/Problem' } } }
+    post: { tags: [Applications], operationId: createApplication, summary: Create an application, parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Application' }, responses: { '201': { description: The application }, default: { $ref: '#/components/responses/Problem' } } }
+  /applications/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get: { tags: [Applications], operationId: getApplication, summary: 'Settings, usage and sample commands', responses: { '200': { description: The application }, default: { $ref: '#/components/responses/Problem' } } }
+    patch: { tags: [Applications], operationId: updateApplication, summary: Change settings, parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Application' }, responses: { '200': { description: The application }, default: { $ref: '#/components/responses/Problem' } } }
+    delete: { tags: [Applications], operationId: deleteApplication, summary: Delete an application without buckets, parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Confirm' }, responses: { '204': { description: Deleted }, default: { $ref: '#/components/responses/Problem' } } }
+  /applications/{id}/response-key/reveal:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post: { tags: [Applications], operationId: revealResponseKey, summary: Show the response key (audited), parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Password' }, responses: { '200': { description: '`responseKey` (base64)' }, default: { $ref: '#/components/responses/Problem' } } }
+  /applications/{id}/response-key/regenerate:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Applications]
+      operationId: regenerateResponseKey
+      summary: Replace the response key
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [password, confirm], properties: { password: { type: string }, confirm: { type: string } } } } } }
+      responses: { '200': { description: '`responseKey` (base64)' }, default: { $ref: '#/components/responses/Problem' } }
+
+  /buckets:
+    get: { tags: [Buckets], operationId: listBuckets, summary: Buckets, parameters: [{ $ref: '#/components/parameters/Tenant' }, { $ref: '#/components/parameters/App' }], responses: { '200': { description: Buckets }, default: { $ref: '#/components/responses/Problem' } } }
+    post:
+      tags: [Buckets]
+      operationId: createBucket
+      summary: Create a bucket
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [app_id, name], properties: { app_id: { type: string }, name: { type: string } } } } } }
+      responses: { '201': { description: The bucket }, default: { $ref: '#/components/responses/Problem' } }
+  /buckets/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get: { tags: [Buckets], operationId: getBucket, summary: One bucket, responses: { '200': { description: The bucket }, default: { $ref: '#/components/responses/Problem' } } }
+    delete: { tags: [Buckets], operationId: deleteBucket, summary: Delete an empty bucket, parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Confirm' }, responses: { '204': { description: Deleted }, default: { $ref: '#/components/responses/Problem' } } }
+  /buckets/{id}/objects:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Objects]
+      operationId: listObjects
+      summary: List one level under a prefix
+      parameters:
+        - { name: prefix, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000 } }
+      responses: { '200': { description: '`objects`, `commonPrefixes`, `nextCursor`' }, default: { $ref: '#/components/responses/Problem' } }
+  /buckets/{id}/object:
+    parameters: [{ $ref: '#/components/parameters/Id' }, { $ref: '#/components/parameters/Key' }]
+    get: { tags: [Objects], operationId: getObject, summary: Object metadata, responses: { '200': { description: Metadata }, default: { $ref: '#/components/responses/Problem' } } }
+    put:
+      tags: [Objects]
+      operationId: uploadObject
+      summary: Upload; the body is the file
+      parameters: [{ $ref: '#/components/parameters/Csrf' }, { name: If-None-Match, in: header, schema: { type: string, enum: ['*'] } }]
+      requestBody: { required: true, content: { '*/*': { schema: { type: string, format: binary } } } }
+      responses: { '201': { description: Stored }, '412': { $ref: '#/components/responses/Problem' }, default: { $ref: '#/components/responses/Problem' } }
+  /buckets/{id}/download:
+    parameters: [{ $ref: '#/components/parameters/Id' }, { $ref: '#/components/parameters/Key' }]
+    get: { tags: [Objects], operationId: downloadObject, summary: Download as an attachment (audited), responses: { '200': { description: The file, content: { '*/*': { schema: { type: string, format: binary } } } }, default: { $ref: '#/components/responses/Problem' } } }
+  /buckets/{id}/delete-object:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Objects]
+      operationId: deleteObject
+      summary: Delete an object; confirm must equal the key
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key, confirm], properties: { key: { type: string }, confirm: { type: string } } } } } }
+      responses: { '204': { description: Deleted }, default: { $ref: '#/components/responses/Problem' } }
+
+  /keys:
+    get: { tags: [Access keys], operationId: listKeys, summary: Access keys (never their secrets), parameters: [{ $ref: '#/components/parameters/Tenant' }, { $ref: '#/components/parameters/App' }], responses: { '200': { description: Keys }, default: { $ref: '#/components/responses/Problem' } } }
+    post:
+      tags: [Access keys]
+      operationId: createKey
+      summary: Create a key; the secret appears only in this reply
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [app_id, name]
+              properties:
+                app_id: { type: string }
+                name: { type: string }
+                auth_type: { type: string, enum: [hmac, bearer] }
+                permission: { type: string, enum: [rw, ro] }
+                buckets: { type: [array, 'null'], items: { type: string } }
+                expires_at: { type: [string, 'null'], format: date-time }
+      responses: { '201': { description: '`key`, `secret`, and `bearerToken` for bearer keys' }, default: { $ref: '#/components/responses/Problem' } }
+  /keys/{id}/revoke:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post: { tags: [Access keys], operationId: revokeKey, summary: Revoke, parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Confirm' }, responses: { '200': { description: The key }, default: { $ref: '#/components/responses/Problem' } } }
+  /keys/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    delete: { tags: [Access keys], operationId: deleteKey, summary: Remove a revoked or expired key, parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Confirm' }, responses: { '204': { description: Removed }, default: { $ref: '#/components/responses/Problem' } } }
+
+  /dashboard:
+    get: { tags: [Insight], operationId: dashboard, summary: 'Counts, 14 days of activity and items needing attention', responses: { '200': { description: Dashboard }, default: { $ref: '#/components/responses/Problem' } } }
+  /search:
+    get: { tags: [Insight], operationId: search, summary: Search names, key IDs, users and object keys, parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 2 } }], responses: { '200': { description: Results }, default: { $ref: '#/components/responses/Problem' } } }
+  /reports/{name}:
+    get:
+      tags: [Insight]
+      operationId: report
+      summary: A report, as JSON or CSV
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string, enum: [usage, activity, keys, security] } }
+        - { $ref: '#/components/parameters/Tenant' }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string }, description: A column key }
+        - { name: dir, in: query, schema: { type: string, enum: [asc, desc] } }
+        - { name: from, in: query, schema: { type: string, format: date }, description: Activity report }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Activity report }
+        - { $ref: '#/components/parameters/Format' }
+      responses: { '200': { description: '`title`, `columns`, `rows` (first 1000), `total`; or CSV', content: { application/json: {}, text/csv: {} } }, default: { $ref: '#/components/responses/Problem' } }
+  /audit:
+    get:
+      tags: [Insight]
+      operationId: audit
+      summary: Audit log, newest first
+      parameters:
+        - { $ref: '#/components/parameters/Tenant' }
+        - { name: actor, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string }, description: Prefix }
+        - { name: outcome, in: query, schema: { type: string, enum: [success, failure] } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: before, in: query, schema: { type: integer }, description: The `next` value of the previous page }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { $ref: '#/components/parameters/Format' }
+      responses: { '200': { description: '`entries` and `next`; or CSV', content: { application/json: {}, text/csv: {} } }, default: { $ref: '#/components/responses/Problem' } }
+  /integration:
+    get: { tags: [Insight], operationId: integration, summary: Values for the integration guide, responses: { '200': { description: Values }, default: { $ref: '#/components/responses/Problem' } } }
+  /system:
+    get: { tags: [Insight], operationId: system, summary: System information (superadmin), responses: { '200': { description: Sections }, default: { $ref: '#/components/responses/Problem' } } }
+
+  /users:
+    get: { tags: [Users], operationId: listUsers, summary: Users, parameters: [{ $ref: '#/components/parameters/Tenant' }], responses: { '200': { description: Users }, default: { $ref: '#/components/responses/Problem' } } }
+    post:
+      tags: [Users]
+      operationId: createUser
+      summary: Create a user; returns the one-time initial password
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [username, role], properties: { username: { type: string }, display_name: { type: string }, role: { type: string, enum: [superadmin, tenantadmin] }, tenant_id: { type: string } } } } } }
+      responses: { '201': { description: '`user` and `initialPassword`' }, default: { $ref: '#/components/responses/Problem' } }
+  /users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Users]
+      operationId: updateUser
+      summary: Rename, enable, disable or unlock
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { display_name: { type: string }, status: { type: string, enum: [active, disabled] }, unlock: { type: boolean } } } } } }
+      responses: { '200': { description: The user }, default: { $ref: '#/components/responses/Problem' } }
+    delete: { tags: [Users], operationId: deleteUser, summary: Delete another user, parameters: [{ $ref: '#/components/parameters/Csrf' }], requestBody: { $ref: '#/components/requestBodies/Confirm' }, responses: { '204': { description: Deleted }, default: { $ref: '#/components/responses/Problem' } } }
+  /users/{id}/reset-password:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Users]
+      operationId: resetPassword
+      summary: Issue a new one-time password
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [confirm], properties: { confirm: { type: string }, resetTotp: { type: boolean } } } } } }
+      responses: { '200': { description: '`initialPassword`' }, default: { $ref: '#/components/responses/Problem' } }
+
+  /updates:
+    get: { tags: [Updates], operationId: updateStatus, summary: Installed version and last run (superadmin), responses: { '200': { description: Status }, default: { $ref: '#/components/responses/Problem' } } }
+  /updates/check:
+    post: { tags: [Updates], operationId: updateCheck, summary: Fetch and compare, parameters: [{ $ref: '#/components/parameters/Csrf' }], responses: { '200': { description: '`behind`, `commits`, `problem`' }, default: { $ref: '#/components/responses/Problem' } } }
+  /updates/apply:
+    post:
+      tags: [Updates]
+      operationId: updateApply
+      summary: Update; confirm must be "update"
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [confirm], properties: { confirm: { const: update } } } } } }
+      responses: { '202': { description: Started; poll `GET /updates` }, default: { $ref: '#/components/responses/Problem' } }
+  /updates/restart:
+    post:
+      tags: [Updates]
+      operationId: restart
+      summary: Restart under PM2 or systemd; confirm must be "restart"
+      parameters: [{ $ref: '#/components/parameters/Csrf' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [confirm], properties: { confirm: { const: restart } } } } } }
+      responses: { '202': { description: Restarting }, default: { $ref: '#/components/responses/Problem' } }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-los_session }
+  parameters:
+    Csrf: { name: x-csrf-token, in: header, required: true, schema: { type: string } }
+    Id: { name: id, in: path, required: true, schema: { type: string } }
+    Key: { name: key, in: query, required: true, schema: { type: string }, description: Object key }
+    Tenant: { name: tenant, in: query, schema: { type: string } }
+    App: { name: app, in: query, schema: { type: string } }
+    Format: { name: format, in: query, schema: { type: string, enum: [csv] } }
+  requestBodies:
+    Login: { required: true, content: { application/json: { schema: { type: object, required: [username, password], properties: { username: { type: string }, password: { type: string }, code: { type: string, description: TOTP code } } } } } }
+    Password: { required: true, content: { application/json: { schema: { type: object, required: [password], properties: { password: { type: string } } } } } }
+    Confirm: { required: true, content: { application/json: { schema: { type: object, required: [confirm], properties: { confirm: { type: string, description: The name of the thing being destroyed } } } } } }
+    Tenant:
+      required: true
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/Quotas' }
+              - { type: object, properties: { name: { type: string }, status: { type: string, enum: [active, disabled] } } }
+    Application:
+      required: true
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/Quotas' }
+              - type: object
+                properties:
+                  tenant_id: { type: string, description: When creating }
+                  name: { type: string }
+                  description: { type: string }
+                  status: { type: string, enum: [active, disabled] }
+                  encrypt_responses: { type: boolean, default: false }
+                  allow_http: { type: boolean, default: false }
+  schemas:
+    Quotas:
+      type: object
+      description: null removes a limit
+      properties:
+        quota_bytes: { type: [integer, 'null'], minimum: 0 }
+        quota_objects: { type: [integer, 'null'], minimum: 0 }
+        quota_object_size: { type: [integer, 'null'], minimum: 0 }
+        quota_buckets: { type: [integer, 'null'], minimum: 0 }
+        rate_limit_rpm: { type: [integer, 'null'], minimum: 0 }
+    Error:
+      type: object
+      required: [error, code]
+      properties: { error: { type: string }, code: { type: string } }
+  responses:
+    Problem: { description: An error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Session:
+      description: '`user`, `csrfToken`, `permissions`, `settings`'
+      headers: { Set-Cookie: { schema: { type: string } } }
+      content: { application/json: { schema: { type: object } } }

@@ -1,0 +1,91 @@
+# curl examples. This file is also a valid shell script:  bash curl.txt
+#
+#   export LOS_URL=https://localhost:8080
+#   export LOS_CA=certs/ca.pem                 # only for a private certificate
+#   export LOS_KEY='<key id>.<secret>'         # a bearer key, and/or
+#   export LOS_KEY_ID='<key id>' LOS_SECRET='<secret>'     # a signed (HMAC) key
+#
+# It creates a bucket named "curl-demo", uses it and removes it.
+set -euo pipefail
+: "${LOS_URL:=https://localhost:8080}"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+printf 'hello, storage\n' > "$tmp/hello.txt"
+c() { curl --silent --show-error --fail ${LOS_CA:+--cacert "$LOS_CA"} "$@"; }
+
+# Health (no key needed)
+c "$LOS_URL/api/v1/health"; echo
+
+if [ -n "${LOS_KEY:-}" ]; then
+  auth="Authorization: Bearer $LOS_KEY"
+  api="$LOS_URL/api/v1"
+
+  c -H "$auth" -X PUT "$api/buckets/curl-demo"; echo
+  c -H "$auth" "$api/buckets"; echo
+
+  # Upload, with metadata, only if it does not exist yet
+  c -H "$auth" -H 'Content-Type: text/plain' -H 'x-los-meta-author: curl' -H 'If-None-Match: *' \
+    -T "$tmp/hello.txt" "$api/objects/curl-demo/docs/hello.txt"; echo
+
+  # Download, a range, headers only
+  c -H "$auth" "$api/objects/curl-demo/docs/hello.txt"
+  c -H "$auth" -r 0-4 "$api/objects/curl-demo/docs/hello.txt"; echo
+  c -H "$auth" -I "$api/objects/curl-demo/docs/hello.txt"
+
+  # List, and copy
+  c -H "$auth" "$api/objects/curl-demo?prefix=docs%2F&delimiter=%2F&limit=100"; echo
+  c -H "$auth" -H 'x-los-copy-source: curl-demo/docs/hello.txt' -X PUT "$api/objects/curl-demo/docs/copy.txt"; echo
+
+  # A link that works without a key for 5 minutes
+  link="$(c -H "$auth" "$api/url/curl-demo/docs/hello.txt?ttl=300" | sed -E 's/.*"url":"([^"]*)".*/\1/')"
+  c "$link"
+
+  # Multipart (parts other than the last must be at least 5 MiB; one part is fine here)
+  upload="$(c -H "$auth" -H 'Content-Type: text/plain' -X POST "$api/multipart/curl-demo/big.txt" | sed -E 's/.*"uploadId":"([^"]*)".*/\1/')"
+  c -H "$auth" -T "$tmp/hello.txt" "$api/multipart/$upload/1"; echo
+  c -H "$auth" "$api/multipart/$upload"; echo
+  c -H "$auth" -H 'Content-Type: application/json' -d '{"parts":[{"partNumber":1}]}' "$api/multipart/$upload/complete"; echo
+
+  # Delete several objects, then the bucket
+  c -H "$auth" -H 'Content-Type: application/json' -d '{"keys":["docs/hello.txt","docs/copy.txt","big.txt"]}' "$api/delete/curl-demo"; echo
+  c -H "$auth" -X DELETE "$api/buckets/curl-demo"
+  echo 'bearer examples done'
+fi
+
+if [ -n "${LOS_KEY_ID:-}" ] && [ -n "${LOS_SECRET:-}" ]; then
+  # signed METHOD PATH_AND_QUERY [FILE]
+  # Note: openssl receives the secret as an argument, visible to other local users
+  # while it runs. For production use a client library.
+  signed() {
+    local method="$1" target="$2" file="${3:-/dev/null}" host date hash signature
+    host="${LOS_URL#*://}"; host="${host%%/*}"
+    date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    hash="$(openssl dgst -sha256 < "$file" | awk '{print $NF}')"
+    signature="$(printf 'LOS1-HMAC-SHA256\n%s\n%s\ncontent-type;host;x-los-content-sha256;x-los-date\ncontent-type:application/octet-stream\nhost:%s\nx-los-content-sha256:%s\nx-los-date:%s' \
+      "$method" "$target" "$host" "$hash" "$date" | openssl dgst -sha256 -hmac "$LOS_SECRET" | awk '{print $NF}')"
+    local args=(-H 'content-type: application/octet-stream' -H "x-los-date: $date" -H "x-los-content-sha256: $hash"
+      -H "authorization: LOS1-HMAC-SHA256 Credential=$LOS_KEY_ID, SignedHeaders=content-type;host;x-los-content-sha256;x-los-date, Signature=$signature")
+    case "$method" in
+      HEAD) c -I "${args[@]}" "$LOS_URL$target" ;;
+      PUT|POST) c -X "$method" "${args[@]}" --data-binary "@$file" "$LOS_URL$target" ;;
+      *) c -X "$method" "${args[@]}" "$LOS_URL$target" ;;
+    esac
+  }
+  signed PUT /api/v1/buckets/curl-demo; echo
+  signed PUT /api/v1/objects/curl-demo/signed.txt "$tmp/hello.txt"; echo
+  signed GET /api/v1/objects/curl-demo/signed.txt
+  signed HEAD /api/v1/objects/curl-demo/signed.txt
+  signed GET '/api/v1/objects/curl-demo?limit=10'; echo
+  signed DELETE /api/v1/objects/curl-demo/signed.txt
+  signed DELETE /api/v1/buckets/curl-demo
+  echo 'signed examples done'
+fi
+
+# Admin API (the console port): sign in, then send the CSRF token with changes.
+# See openapi.yaml. Example:
+#   curl -c jar -H 'Content-Type: application/json' -d '{"username":"admin","password":"…"}' https://localhost:8081/api/admin/v1/login
+#   curl -b jar https://localhost:8081/api/admin/v1/tenants
+#   curl -b jar -H 'x-csrf-token: …' -H 'Content-Type: application/json' -d '{"name":"Acme"}' https://localhost:8081/api/admin/v1/tenants
+
+# Response encryption (applications with "Encrypt responses" on):
+#   curl -D headers.txt -o body.enc -H "Authorization: Bearer $LOS_KEY" -H 'x-los-response-encryption: v1' "$LOS_URL/api/v1/objects/b/k"
+#   LOS_RESPONSE_KEY='…' python3 clients/logiks_storage.py decrypt b k headers.txt body.enc out.bin
