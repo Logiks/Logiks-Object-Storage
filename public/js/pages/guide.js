@@ -31,8 +31,8 @@ export async function guide() {
           copyable(`curl -H "Authorization: Bearer $LOS_KEY" -H 'Content-Type: application/json' -d '{"expiresIn":86400}' '${url}/api/v1/links/my-bucket/reports/report.pdf'`)]
         : h('p', { class: 'muted' }, 'Public links, which can last until revoked, are switched off on this server (ALLOW_PUBLIC_LINKS).')),
     card('Encrypted responses', h('p', {}, 'For applications with “Encrypt responses” on, send x-los-response-encryption: v1 and decrypt with the response key. The client libraries do both:'),
-      copyable(`export LOS_URL='${url}' LOS_KEY_ID='<key id>' LOS_SECRET='<secret>' LOS_RESPONSE_KEY='<response key>'\n\npython3 clients/logiks_storage.py get my-bucket file.bin out.bin\nnode clients/logiks-storage-fetch.mjs get my-bucket file.bin out.bin\nnode clients/logiks-storage-axios.mjs get my-bucket file.bin out.bin\nphp clients/LogiksStorage.php get my-bucket file.bin out.bin`),
+      copyable(`export LOS_URL='${url}' LOS_KEY_ID='<key id>' LOS_SECRET='<secret>' LOS_RESPONSE_KEY='<response key>'\n\npython3 docs/clients/logiks_storage.py get my-bucket file.bin out.bin\nnode docs/clients/logiks-storage-fetch.mjs get my-bucket file.bin out.bin\nnode docs/clients/logiks-storage-axios.mjs get my-bucket file.bin out.bin\nphp docs/clients/LogiksStorage.php get my-bucket file.bin out.bin`),
       h('p', {}, 'With curl, download the encrypted body and headers, then decrypt:'),
-      copyable(`curl -D headers.txt -o body.enc -H "Authorization: Bearer $LOS_KEY" -H 'x-los-response-encryption: v1' '${url}/api/v1/objects/my-bucket/file.bin'\npython3 clients/logiks_storage.py decrypt my-bucket file.bin headers.txt body.enc out.bin`),
+      copyable(`curl -D headers.txt -o body.enc -H "Authorization: Bearer $LOS_KEY" -H 'x-los-response-encryption: v1' '${url}/api/v1/objects/my-bucket/file.bin'\npython3 docs/clients/logiks_storage.py decrypt my-bucket file.bin headers.txt body.enc out.bin`),
       h('p', { class: 'muted' }, 'The full developer guide, including this format, is docs/integration.md.')));
 }

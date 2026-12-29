@@ -35,7 +35,7 @@ before(async () => {
   fs.copyFileSync(t.cert.ca, path.join(work, 'ca.pem'));
   fs.chmodSync(path.join(work, 'ca.pem'), 0o644);
   if (php === 'docker') {
-    container = execFileSync('docker', ['run', '-d', '--rm', '--add-host', 'host.docker.internal:host-gateway', '-v', `${path.join(ROOT, 'clients')}:/clients:ro`, '-v', `${work}:${work}`, PHP_IMAGE, 'sleep', '600'], { encoding: 'utf8' }).trim();
+    container = execFileSync('docker', ['run', '-d', '--rm', '--add-host', 'host.docker.internal:host-gateway', '-v', `${path.join(ROOT, 'docs/clients')}:/clients:ro`, '-v', `${work}:${work}`, PHP_IMAGE, 'sleep', '600'], { encoding: 'utf8' }).trim();
   }
   // A proxy that can alter responses, as an attacker in the middle would.
   proxy = https.createServer({ cert: fs.readFileSync(t.cert.cert), key: fs.readFileSync(t.cert.key) }, (req, res) => {
@@ -61,11 +61,11 @@ after(async () => {
 });
 
 const CLIENTS = {
-  'Node (fetch)': { available: true, command: () => [process.execPath, [path.join(ROOT, 'clients/logiks-storage-fetch.mjs')]] },
-  'Node (axios)': { available: true, command: () => [process.execPath, [path.join(ROOT, 'clients/logiks-storage-axios.mjs')]] },
-  Python: { available: hasPython, reason: 'python3 is not installed', decrypts: hasCryptography, command: () => [PYTHON, [path.join(ROOT, 'clients/logiks_storage.py')]] },
+  'Node (fetch)': { available: true, command: () => [process.execPath, [path.join(ROOT, 'docs/clients/logiks-storage-fetch.mjs')]] },
+  'Node (axios)': { available: true, command: () => [process.execPath, [path.join(ROOT, 'docs/clients/logiks-storage-axios.mjs')]] },
+  Python: { available: hasPython, reason: 'python3 is not installed', decrypts: hasCryptography, command: () => [PYTHON, [path.join(ROOT, 'docs/clients/logiks_storage.py')]] },
   PHP: { available: Boolean(php), reason: 'neither php nor its Docker image is available', host: () => php === 'docker' ? 'host.docker.internal' : 'localhost',
-    command: env => php === 'local' ? ['php', [path.join(ROOT, 'clients/LogiksStorage.php')]] : ['docker', ['exec', '-i', ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), container, 'php', '/clients/LogiksStorage.php']] }
+    command: env => php === 'local' ? ['php', [path.join(ROOT, 'docs/clients/LogiksStorage.php')]] : ['docker', ['exec', '-i', ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), container, 'php', '/clients/LogiksStorage.php']] }
 };
 
 function run(spec, settings, args, { input, port = t.server.ports.api } = {}) {
@@ -177,7 +177,7 @@ test('the Python decrypt command works on a curl download', { skip: hasCryptogra
 
 test('keys that URL parsers would rewrite are refused by the Node clients', async () => {
   for (const file of ['fetch', 'axios']) {
-    const { Storage } = await import(`../clients/logiks-storage-${file}.mjs`);
+    const { Storage } = await import(`../docs/clients/logiks-storage-${file}.mjs`);
     const store = new Storage({ url: t.url, keyId: 'x', secret: 'y' });
     await assert.rejects(async () => store.get('media', 'a/../b'), /cannot send keys/);
   }

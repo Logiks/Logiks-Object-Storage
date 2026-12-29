@@ -59,7 +59,7 @@ test('documented scripts, clients and files exist', () => {
   const docs = ['README.md', ...fs.readdirSync(path.join(ROOT, 'docs')).map(f => `docs/${f}`)];
   for (const file of docs) {
     const text = read(file);
-    for (const [, name] of text.matchAll(/\b((?:scripts|clients)\/[\w.-]+\.(?:js|mjs|py|php))/g)) assert.ok(fs.existsSync(path.join(ROOT, name)), `${file}: ${name}`);
+    for (const [, name] of text.matchAll(/\b((?:scripts|(?:docs\/)?clients)\/[\w.-]+\.(?:js|mjs|py|php))/g)) assert.ok(fs.existsSync(path.join(ROOT, name)), `${file}: ${name}`);
     for (const [, link] of text.matchAll(/\]\((?!https?:|#)([^)#]+)(?:#[^)]*)?\)/g)) assert.ok(fs.existsSync(path.resolve(ROOT, path.dirname(file), link)), `${file}: ${link}`);
   }
 });

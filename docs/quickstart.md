@@ -66,9 +66,9 @@ With a **signed (HMAC)** key and the Python client:
 
 ```bash
 export LOS_URL=https://localhost:8080 LOS_KEY_ID='<key id>' LOS_SECRET='<secret>' LOS_CA_FILE=certs/ca.pem
-python3 clients/logiks_storage.py create-bucket demo
-echo 'hello' | python3 clients/logiks_storage.py put demo hello.txt -
-python3 clients/logiks_storage.py get demo hello.txt -
+python3 docs/clients/logiks_storage.py create-bucket demo
+echo 'hello' | python3 docs/clients/logiks_storage.py put demo hello.txt -
+python3 docs/clients/logiks_storage.py get demo hello.txt -
 ```
 
 Next: [integration](integration.md), [running it for real](bootstrap.md), [every setting](configuration.md).

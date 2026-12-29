@@ -88,4 +88,4 @@ fi
 
 # Response encryption (applications with "Encrypt responses" on):
 #   curl -D headers.txt -o body.enc -H "Authorization: Bearer $LOS_KEY" -H 'x-los-response-encryption: v1' "$LOS_URL/api/v1/objects/b/k"
-#   LOS_RESPONSE_KEY='…' python3 clients/logiks_storage.py decrypt b k headers.txt body.enc out.bin
+#   LOS_RESPONSE_KEY='…' python3 docs/clients/logiks_storage.py decrypt b k headers.txt body.enc out.bin

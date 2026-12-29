@@ -30,7 +30,7 @@ function sample(ctx, app) {
     lines.bearer = `export LOS_KEY='<key id>.<secret>'\ncurl -H "Authorization: Bearer $LOS_KEY" -X PUT '${base}/api/v1/buckets/demo'\necho hello | curl -H "Authorization: Bearer $LOS_KEY" -T - '${base}/api/v1/objects/demo/hello.txt'\ncurl -H "Authorization: Bearer $LOS_KEY"${encrypted} '${base}/api/v1/objects/demo/hello.txt'`;
   }
   if (ctx.config.authMethods.has('hmac')) {
-    lines.hmac = `export LOS_URL='${base}' LOS_KEY_ID='<key id>' LOS_SECRET='<secret>'${app.encrypt_responses ? " LOS_RESPONSE_KEY='<response key>'" : ''}\npython3 clients/logiks_storage.py create-bucket demo\necho hello | python3 clients/logiks_storage.py put demo hello.txt -\npython3 clients/logiks_storage.py get demo hello.txt -`;
+    lines.hmac = `export LOS_URL='${base}' LOS_KEY_ID='<key id>' LOS_SECRET='<secret>'${app.encrypt_responses ? " LOS_RESPONSE_KEY='<response key>'" : ''}\npython3 docs/clients/logiks_storage.py create-bucket demo\necho hello | python3 docs/clients/logiks_storage.py put demo hello.txt -\npython3 docs/clients/logiks_storage.py get demo hello.txt -`;
   }
   return lines;
 }

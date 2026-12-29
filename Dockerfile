@@ -6,7 +6,7 @@ RUN npm ci --omit=dev
 COPY src ./src
 COPY scripts ./scripts
 COPY public ./public
-COPY clients ./clients
+COPY docs/clients ./docs/clients
 RUN mkdir -p /data && chown node:node /data
 ENV NODE_ENV=production DATA_DIR=/data HOST=0.0.0.0 CONSOLE_HOST=0.0.0.0
 USER node
