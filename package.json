@@ -19,7 +19,7 @@
         "better-sqlite3": "^12.11.1",
         "express": "^5.1.0",
         "mime-types": "^3.0.1",
-        "mysql2": "^3.24.6"
+        "mysql2": "~3.25.0"
     },
     "allowScripts": {
         "better-sqlite3@12.11.1": true

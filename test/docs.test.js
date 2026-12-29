@@ -56,7 +56,7 @@ test('curl.txt runs from start to finish with both kinds of key', async () => {
 });
 
 test('documented scripts, clients and files exist', () => {
-  const docs = ['README.md', ...fs.readdirSync(path.join(ROOT, 'docs')).map(f => `docs/${f}`)];
+  const docs = ['README.md', ...fs.readdirSync(path.join(ROOT, 'docs')).filter(f => f.endsWith('.md')).map(f => `docs/${f}`)];
   for (const file of docs) {
     const text = read(file);
     for (const [, name] of text.matchAll(/\b((?:scripts|(?:docs\/)?clients)\/[\w.-]+\.(?:js|mjs|py|php))/g)) assert.ok(fs.existsSync(path.join(ROOT, name)), `${file}: ${name}`);
